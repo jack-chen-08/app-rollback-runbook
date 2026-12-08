@@ -1,0 +1,29 @@
+# 发布记录模板（deploy/release-record.yaml）
+# 每次发布必须提交本文件；两栏必填由 scripts/pre_release_check.sh 在 CI 中强制校验。
+# 缺栏 / 空值 / 类型不对 / true 但没填 db_rollback_plan_ref 与 db_owner / 镜像标签为 latest，
+# 均返回非 0 退出码，阻断发布。
+
+# --- 基本信息 ---
+version: "1.19.0"                      # 本次发布版本（不可变镜像标签）
+released_at: "2026-12-10T20:00:00+08:00"
+release_owner: "release-owner@team"
+services:
+  - name: ws-api
+    image: registry.internal/ws/api:1.19.0
+  - name: ws-worker
+    image: registry.internal/ws/worker:1.19.0
+
+# --- 必填栏 1：可回滚到的版本号 ---
+rollback_target_version: "1.18.2"      # 上一稳定版本；不得为空、不得等于 version、不得为 latest
+
+# --- 必填栏 2：本次是否含不可逆数据库变更 ---
+contains_irreversible_db_migration: false   # 必须是布尔值 true/false
+# 为 true 时以下两栏必填：
+db_rollback_plan_ref: ""               # 《数据库回滚预案》版本号或链接
+db_owner: ""                           # 数据负责人（值班表姓名/工号）
+
+# --- 其它必填 ---
+frontend_static_version: "web-1.19.0-20261210"   # 对象存储版本号或发布批次号
+change_summary: "会员标签批量打标接口；工作台列表分页参数修正"
+smoke_suite: "scripts/smoke_rollback.sh"
+observability_window_minutes: 30        # 发布后观察窗口

@@ -1,0 +1,2 @@
+FAIL[5] db_rollback_plan_ref 为空（含不可逆数据库变更时必须填写）
+FAIL[5] db_owner 为空（含不可逆数据库变更时必须填写）

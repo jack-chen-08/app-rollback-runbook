@@ -1,0 +1,8 @@
+step,action,owner_role,planned_seconds,started_at,ended_at,actual_seconds,verdict,delta_seconds,note
+S1,确认目标版本（镜像标签与发布记录核对）,发布负责人,120,,,,,,,
+S2,切换镜像标签并滚动重启（ws-api/ws-worker）,发布负责人,300,,,,,,,
+S3,前端静态资源切回上一版本并刷新CDN,发布负责人/前端Owner,180,,,,,,,
+S4,按前缀清理Redis缓存（仅白名单）,值班SRE,60,,,,,,,
+S5,冒烟测试3条核心用例,值班SRE,180,,,,,,,
+S6,发出恢复通知并记录时间线,值班SRE,60,,,,,,,
+TOTAL,从决定回滚到服务恢复,技术负责人/发布负责人,900,,,,,,,

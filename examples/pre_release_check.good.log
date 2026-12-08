@@ -1,0 +1,4 @@
+PASS: examples/release-record.good.yaml
+  rollback_target_version = 1.18.2
+  contains_irreversible_db_migration = false
+  frontend_static_version = web-1.19.0-20261210

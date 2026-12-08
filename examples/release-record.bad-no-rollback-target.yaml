@@ -1,0 +1,9 @@
+# 反例 1：没有写「可回滚到的版本号」→ 期望退出码 3
+version: "1.19.0"
+released_at: "2026-12-10T20:00:00+08:00"
+release_owner: "release-owner@team"
+services:
+  - name: ws-api
+    image: registry.internal/ws/api:1.19.0
+contains_irreversible_db_migration: false
+frontend_static_version: "web-1.19.0-20261210"

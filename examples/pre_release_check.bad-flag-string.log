@@ -1,0 +1,1 @@
+FAIL[4] contains_irreversible_db_migration 必须是布尔 true/false，实际为 'false'

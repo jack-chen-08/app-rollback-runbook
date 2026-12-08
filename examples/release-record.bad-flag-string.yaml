@@ -1,0 +1,10 @@
+# 反例 2：不可逆变更标记写成字符串 "false" → 期望退出码 4
+version: "1.19.0"
+released_at: "2026-12-10T20:00:00+08:00"
+release_owner: "release-owner@team"
+services:
+  - name: ws-api
+    image: registry.internal/ws/api:1.19.0
+rollback_target_version: "1.18.2"
+contains_irreversible_db_migration: "false"
+frontend_static_version: "web-1.19.0-20261210"

@@ -1,0 +1,12 @@
+# 反例 3：标记为 true 但没写数据库回滚预案引用与负责人 → 期望退出码 5
+version: "1.19.0"
+released_at: "2026-12-10T20:00:00+08:00"
+release_owner: "release-owner@team"
+services:
+  - name: ws-api
+    image: registry.internal/ws/api:1.19.0
+rollback_target_version: "1.18.2"
+contains_irreversible_db_migration: true
+db_rollback_plan_ref: ""
+db_owner: ""
+frontend_static_version: "web-1.19.0-20261210"
