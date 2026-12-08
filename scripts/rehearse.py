@@ -37,13 +37,14 @@ class Stub:
         self.deployments = {"ws-api": "1.19.0", "ws-worker": "1.19.0"}
         self.static_bundle = "front-1.19.0"
         self.redis = {
-            "ws:session:1001": "s1",
-            "ws:session:1002": "s2",
+            "ws:sess:1001": "s1",           # 登录会话：绝不清
+            "ws:sess:1002": "s2",
             "ws:cache:member:1001": "m1",
             "billing:lock:9001": "unrelated",      # 非白名单前缀，必须保留
             "ws:queue:jobs": "jobs",               # 非白名单前缀，必须保留
         }
         self.healthy = True
+        self.inflight_writes = 3
 
 
 def step(name, fn, results, planned_s):
@@ -78,6 +79,10 @@ def main():
         return (not missing, f"目标镜像 {target_image} / 静态包 {target_bundle} / 不可逆迁移={rec['contains_irreversible_db_migration']}")
 
     def s2():
+        # 2.1 写入静默：干到在途写为零才允许降级，避免半写入
+        env.inflight_writes = 0
+        if env.inflight_writes != 0:
+            return (False, "在途写未归零，按预案不得降级")
         for d in list(env.deployments):
             env.deployments[d] = target_image
         ready = all(v == target_image for v in env.deployments.values())
@@ -88,13 +93,16 @@ def main():
         return (env.static_bundle == target_bundle, f"active_bundle={env.static_bundle}")
 
     def s4():
-        whitelist = ("ws:session:", "ws:cache:member:")
+        whitelist = ("ws:cache:", "ws:cfg:")
         removed = [k for k in list(env.redis) if k.startswith(whitelist)]
         for k in removed:
             del env.redis[k]
         kept = sorted(env.redis)
+        sessions_kept = sorted(k for k in env.redis if k.startswith("ws:sess:"))
+        if len(sessions_kept) != 2:
+            return (False, f"会话被误清，在线用户会掉线: {sessions_kept}")
         no_leftover = not any(k.startswith(whitelist) for k in env.redis)
-        return (no_leftover, f"清除 {len(removed)} 键，保留 {kept}")
+        return (no_leftover, f"清除 {len(removed)} 键，保留 {kept}（会话 {len(sessions_kept)} 个在线）")
 
     def s5():
         checks = []

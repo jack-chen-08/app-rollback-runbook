@@ -489,7 +489,8 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 </tr>
 <tr>
 <td style="text-align: left;">S2</td>
-<td style="text-align: left;">切换后端镜像标签并滚动重启（<code>ws-api</code>、<code>ws-worker</code>）</td>
+<td style="text-align: left;">写入静默（停 worker、在途写归零）+
+切换镜像标签并滚动重启</td>
 <td style="text-align: left;">发布负责人</td>
 <td style="text-align: right;">5 min</td>
 </tr>
@@ -501,8 +502,8 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 </tr>
 <tr>
 <td style="text-align: left;">S4</td>
-<td style="text-align: left;">按前缀清理 Redis
-缓存键（仅白名单前缀）</td>
+<td style="text-align: left;">清理 Redis
+<strong>只读缓存</strong>白名单前缀（不清会话 / 锁 / 队列）</td>
 <td style="text-align: left;">值班 SRE</td>
 <td style="text-align: right;">1 min</td>
 </tr>
@@ -554,28 +555,43 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 改用保留列表中的次新稳定版本，并在值班群说明；仍无可用版本 →
 停止回滚，转故障处置并升级至技术负责人。</li>
 </ul>
-<h3 id="s2-切换镜像标签并滚动重启5-min">S2 · 切换镜像标签并滚动重启（5
-min）</h3>
+<h3 id="s2-写入静默-切换镜像标签并滚动重启5-min">S2 · 写入静默 +
+切换镜像标签并滚动重启（5 min）</h3>
+<p>前置硬闸：<strong>先让写入静默，再切镜像</strong>。旧版本「能容忍新结构」不等于「允许在写入并发中途降级」——降级瞬间若仍有在途写事务，会出现半写入与状态不一致。因此本步第一个动作是停写并确认在途为零（60
+秒额度），剩余 4 分钟用于切镜像与滚动。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">TARGET</span><span class="op">=</span>1.18.2</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-api    api=registry.internal/ws/api:<span class="va">${TARGET}</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-worker worker=registry.internal/ws/worker:<span class="va">${TARGET}</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-api    <span class="at">--timeout</span><span class="op">=</span>240s</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>240s</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="at">-o</span> wide</span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co"># 确认无 CrashLoopBackOff / ImagePullBackOff</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="dt">\</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> jsonpath=<span class="st">&#39;{range .items[*]}{.metadata.name}{&quot;\t&quot;}{.status.phase}{&quot;\t&quot;}{.status.containerStatuses[0].restartCount}{&quot;\n&quot;}{end}&#39;</span></span></code></pre></div>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.1 停写：消费端缩到 0，拒新写、保留读</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>0</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>60s</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 在途写归零才放行，三项均为 0</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_inflight_write_tx)&#39;</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_queue_ready_jobs)&#39;</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(rate(ws_write_requests_total[1m]))&#39;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.2 切镜像与滚动</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-api    api=registry.internal/ws/api:<span class="va">${TARGET}</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-worker worker=registry.internal/ws/worker:<span class="va">${TARGET}</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-api    <span class="at">--timeout</span><span class="op">=</span>240s</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>2</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>240s</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="at">-o</span> wide</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="co"># 确认无 CrashLoopBackOff / ImagePullBackOff</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="dt">\</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> jsonpath=<span class="st">&#39;{range .items[*]}{.metadata.name}{&quot;\t&quot;}{.status.phase}{&quot;\t&quot;}{.status.containerStatuses[0].restartCount}{&quot;\n&quot;}{end}&#39;</span></span></code></pre></div>
 <ul>
-<li><strong>成功判据</strong>：两个 Deployment 均
+<li><strong>成功判据</strong>：切镜像前三项指标（在途写事务、队列就绪任务、写入
+QPS）均为 0；切完后两个 Deployment 均
 <code>successfully rolled out</code>，就绪副本数 =
 期望副本数，重启计数不再增长。</li>
+<li><strong>停写期间的对外表现</strong>：读接口正常，写接口返回
+503「系统维护中」；恢复顺序固定为「先起 worker
+再放开写入」，避免消息积压与旧代码不兼容。</li>
 <li><strong>失败处置</strong>：<code>rollout status</code> 超时 → 立即
 <code>kubectl -n ws-prod rollout undo deploy/ws-api</code>（回到上一
 ReplicaSet）并同步技术负责人；此时进入 15
 分钟余量消耗，剩余步骤压缩执行（S3 与 S4 并行）。</li>
 </ul>
-<h3 id="s3-前端静态资源切回上一版本3-min">S3 ·
-前端静态资源切回上一版本（3 min）</h3>
+<h3 id="s3-前端静态资源切回上一版本2-min">S3 ·
+前端静态资源切回上一版本（2 min）</h3>
 <div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="va">BUCKET</span><span class="op">=</span>ws-web-prod</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 1) 查 index.html 的历史版本（取上一稳定版本对应的 versionId）</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">aws</span> <span class="at">--endpoint-url</span> https://oss.internal s3api list-object-versions <span class="dt">\</span></span>
@@ -598,19 +614,19 @@ ReplicaSet）并同步技术负责人；此时进入 15
 </ul>
 <h3 id="s4-按前缀清理-redis-缓存1-min">S4 · 按前缀清理 Redis 缓存（1
 min）</h3>
-<p>只清<strong>缓存类前缀白名单</strong>；<code>ws:lock:*</code>（分布式锁）与
-<code>ws:queue:*</code>（队列消息）<strong>禁止清理</strong>，否则会造成二次故障。</p>
+<p>只清<strong>只读缓存前缀白名单</strong>。<code>ws:sess:*</code>（登录会话）<strong>不清</strong>——清了会把全部在线用户踢下线，在恢复窗口内制造二次故障；<code>ws:lock:*</code>（分布式锁）与
+<code>ws:queue:*</code>（队列消息）<strong>不清</strong>。</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="va">R</span><span class="op">=</span><span class="st">&quot;redis-cli -h redis-ws.internal -p 6379&quot;</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> P <span class="kw">in</span> <span class="st">&#39;ws:sess:*&#39;</span> <span class="st">&#39;ws:cfg:*&#39;</span> <span class="st">&#39;ws:q:*&#39;</span> <span class="st">&#39;ws:perm:*&#39;</span><span class="kw">;</span> <span class="cf">do</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> P <span class="kw">in</span> <span class="st">&#39;ws:cache:*&#39;</span> <span class="st">&#39;ws:cfg:*&#39;</span> <span class="st">&#39;ws:perm:*&#39;</span><span class="kw">;</span> <span class="cf">do</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="va">$R</span> <span class="at">--scan</span> <span class="at">--pattern</span> <span class="st">&quot;</span><span class="va">$P</span><span class="st">&quot;</span> <span class="kw">|</span> <span class="fu">head</span> <span class="at">-n</span> 50000 <span class="kw">|</span> <span class="fu">xargs</span> <span class="at">-r</span> <span class="at">-n</span> 200 <span class="va">$R</span> unlink</span>
 <span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="cf">done</span></span>
 <span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="va">$R</span> dbsize</span>
 <span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="va">$R</span> <span class="at">--scan</span> <span class="at">--pattern</span> <span class="st">&#39;ws:version:*&#39;</span> <span class="kw">|</span> <span class="fu">head</span> <span class="at">-5</span>   <span class="co"># 确认版本缓存已重建</span></span></code></pre></div>
 <ul>
-<li><strong>成功判据</strong>：白名单前缀键数量归零或显著下降；<code>ws:lock:*</code>、<code>ws:queue:*</code>
-键数量与清理前一致（前后各记一次）。</li>
+<li><strong>成功判据</strong>：白名单前缀键数量归零或显著下降；<code>ws:sess:*</code>（会话）、<code>ws:lock:*</code>、<code>ws:queue:*</code>
+键数量与清理前完全一致（前后各记一次并写入计时表备注），<strong>在线用户不掉线</strong>。</li>
 <li><strong>失败处置</strong>：<code>--scan</code> 卡顿 →
-缩小批次（<code>-n 100</code>）并只清 <code>ws:sess:*</code>；Redis
+缩小批次（<code>-n 100</code>）并只清 <code>ws:cache:*</code>；Redis
 连接失败 → 跳过本步并在复盘登记（缓存有 5 分钟 TTL
 兜底，不阻塞恢复）。</li>
 </ul>
