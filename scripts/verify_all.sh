@@ -21,6 +21,7 @@ say "== verify_all $(date -Is) =="
 for f in docs/应用回滚预案.md docs/应用回滚预案.pdf docs/回滚决策流程图.png \
          docs/回滚决策流程图.drawio docs/命令清单.md docs/计时记录表模板.csv \
          docs/发布记录模板.yaml docs/发布记录模板.md docs/验收对照表.md \
+         docs/步骤速查表.md docs/依赖权限与复现证据.md docs/复盘模板.md \
          scripts/pre_release_check.sh scripts/smoke_rollback.sh; do
   [ -s "$f" ] && ok "文件存在且非空: $f" || bad "缺失或空文件: $f"
 done
