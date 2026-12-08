@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
-  <title>应用回滚预案</title>
+  <title>应用版本回滚预案</title>
   <style>
 code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
@@ -118,10 +118,17 @@ h1, h2, h3 { page-break-after: avoid; }
 </style>
 </head>
 <body>
+<header id="title-block-header">
+<h1 class="title">应用版本回滚预案</h1>
+</header>
 <h1 id="应用版本回滚预案">应用版本回滚预案</h1>
 <p><strong>目标：从「决定回滚」到「服务恢复」不超过 15
 分钟。</strong></p>
 <table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">项</th>
@@ -155,23 +162,20 @@ h1, h2, h3 { page-break-after: avoid; }
 </tbody>
 </table>
 <blockquote>
-<p><strong>文首假设</strong>（客户未确认前按此执行，确认后只需替换对应变量，正文结构与判定口径不变）</p>
-<ol type="1">
-<li>容器编排为
+<p><strong>文首假设</strong>（客户未确认前按此执行，确认后只需替换对应变量，正文结构与判定口径不变）
+1. 容器编排为
 Kubernetes（1.27+），发布以<strong>不可变镜像标签</strong>（如
-<code>1.18.3</code>）切换，不使用 <code>latest</code>。</li>
-<li>前端静态包托管在<strong>开启版本化的对象存储</strong>（S3 兼容）＋
-CDN，可按对象版本回切。</li>
-<li>缓存为单实例 Redis
-6+，业务键有统一前缀（<code>ws:</code>），队列与分布式锁走独立前缀。</li>
-<li>数据库为 PostgreSQL 16，迁移工具 Alembic；发布记录随代码入库，路径
-<code>deploy/release-record.yaml</code>。</li>
-</ol>
+<code>1.18.3</code>）切换，不使用 <code>latest</code>。 2.
+前端静态包托管在<strong>开启版本化的对象存储</strong>（S3 兼容）＋
+CDN，可按对象版本回切。 3. 缓存为单实例 Redis
+6+，业务键有统一前缀（<code>ws:</code>），队列与分布式锁走独立前缀。 4.
+数据库为 PostgreSQL 16，迁移工具 Alembic；发布记录随代码入库，路径
+<code>deploy/release-record.yaml</code>。</p>
 <p>本文所有主机名、镜像地址、版本号均为示例值；不含任何真实客户名称与真实数据。</p>
 </blockquote>
 <hr />
-<h2 id="1-范围">1. 范围</h2>
-<h3 id="11-本预案覆盖">1.1 本预案覆盖</h3>
+<h2 id="范围">1. 范围</h2>
+<h3 id="本预案覆盖">1.1 本预案覆盖</h3>
 <ul>
 <li>后端接口服务（<code>ws-api</code>）与异步任务
 worker（<code>ws-worker</code>）的镜像版本回切；</li>
@@ -181,7 +185,7 @@ worker（<code>ws-worker</code>）的镜像版本回切；</li>
 迁移的发布在<strong>向后兼容</strong>前提下的降级路径；</li>
 <li>回滚后的冻结、取证与复盘动作。</li>
 </ul>
-<h3 id="12-本预案不覆盖明确排除">1.2 本预案不覆盖（明确排除）</h3>
+<h3 id="本预案不覆盖明确排除">1.2 本预案不覆盖（明确排除）</h3>
 <table>
 <thead>
 <tr>
@@ -213,9 +217,16 @@ worker（<code>ws-worker</code>）的镜像版本回切；</li>
 </tbody>
 </table>
 <hr />
-<h2 id="2-触发条件ac1">2. 触发条件（AC1）</h2>
+<h2 id="触发条件ac1">2. 触发条件（AC1）</h2>
 <p>四类条件<strong>任一成立</strong>即进入回滚决策，不需要同时满足。判定数据一律取自监控系统原始计数，不取人工印象。</p>
 <table>
+<colgroup>
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">编号</th>
@@ -282,9 +293,14 @@ worker（<code>ws-worker</code>）的镜像版本回切；</li>
 不回滚」的决定并记录在发布记录中（不回滚也要记理由与观察窗口）。</li>
 </ul>
 <hr />
-<h2 id="3-决策与通知ac2-前置">3. 决策与通知（AC2 前置）</h2>
-<h3 id="31-角色与职责">3.1 角色与职责</h3>
+<h2 id="决策与通知ac2-前置">3. 决策与通知（AC2 前置）</h2>
+<h3 id="角色与职责">3.1 角色与职责</h3>
 <table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">角色</th>
@@ -322,7 +338,7 @@ T1/T3</td>
 </tr>
 </tbody>
 </table>
-<h3 id="32-决策路径">3.2 决策路径</h3>
+<h3 id="决策路径">3.2 决策路径</h3>
 <ol type="1">
 <li>任一触发条件成立 →
 发现人在值班群发起「回滚提议」，写明触发编号、证据链接、候选目标版本号。</li>
@@ -333,12 +349,11 @@ S1，全程在值班群逐条同步（每条消息带时间戳）。</li>
 <li>涉及数据库迁移 → 先按第 6 节判定分支，<strong>不可逆迁移不进入 15
 分钟窗口</strong>，直接转数据库回滚预案并同步客户项目负责人。</li>
 </ol>
-<h3 id="33-通知话术三条可直接复制">3.3 通知话术（三条，可直接复制）</h3>
+<h3 id="通知话术三条可直接复制">3.3 通知话术（三条，可直接复制）</h3>
 <ul>
 <li><strong>宣布回滚</strong>：「【回滚开始 HH:MM】触发 T1（5xx
 错误率连续 5 分钟 6.8%），决定回滚到 1.18.2，预计 15
-分钟内恢复。执行：@发布负责人 /
-@值班SRE，客户侧：@客户项目负责人。」</li>
+分钟内恢复。执行：<span class="citation" data-cites="发布负责人">@发布负责人</span> / <span class="citation" data-cites="值班SRE">@值班SRE</span>，客户侧：<span class="citation" data-cites="客户项目负责人">@客户项目负责人</span>。」</li>
 <li><strong>进行中</strong>：「【回滚进行中 HH:MM】已完成
 S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，当前 5xx 率
 0.4%。」</li>
@@ -347,12 +362,17 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 个工作日内提交。」</li>
 </ul>
 <hr />
-<h2 id="4-前置要求发布记录两栏必填ac3">4.
+<h2 id="前置要求发布记录两栏必填ac3">4.
 前置要求：发布记录两栏必填（AC3）</h2>
-<h3 id="41-发布记录模板">4.1 发布记录模板</h3>
+<h3 id="发布记录模板">4.1 发布记录模板</h3>
 <p>每次发布必须在代码库 <code>deploy/release-record.yaml</code>
 留下记录，<strong>两栏为必填</strong>，缺一即视为发布记录不合规：</p>
 <table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">必填栏</th>
@@ -378,7 +398,7 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 </table>
 <p>完整模板见 <code>docs/发布记录模板.yaml</code>（机器可读）与
 <code>docs/发布记录模板.md</code>（表格版，供评审阅读）。</p>
-<h3 id="42-ci-强制校验">4.2 CI 强制校验</h3>
+<h3 id="ci-强制校验">4.2 CI 强制校验</h3>
 <p><code>scripts/pre_release_check.sh</code>
 在发布流水线的<strong>构建后、部署前</strong>执行；缺栏、值为空、<code>true</code>
 但未填数据库回滚预案引用、镜像标签为 <code>latest</code>，均以<strong>非
@@ -388,6 +408,11 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="co"># 返回 0 = 通过；非 0 = 阻断（错误逐条打印到 stderr）</span></span></code></pre></div>
 <p>校验项与判据：</p>
 <table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">检查项</th>
@@ -428,7 +453,7 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 </tr>
 </tbody>
 </table>
-<h3 id="43-版本保留策略">4.3 版本保留策略</h3>
+<h3 id="版本保留策略">4.3 版本保留策略</h3>
 <ul>
 <li>镜像仓库保留最近 <strong>3 个</strong>稳定版本标签，保留期 <strong>≥
 30 天</strong>，标签不可变（禁止覆盖推送）。</li>
@@ -436,9 +461,16 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 分钟，保证回切后 3 分钟内生效。</li>
 </ul>
 <hr />
-<h2 id="5-回滚步骤ac2每步有命令角色耗时合计-15-分钟">5.
-回滚步骤（AC2：每步有命令、角色、耗时，合计 15 分钟）</h2>
+<h2 id="回滚步骤ac2每步有命令角色耗时合计-14-分钟硬上限-15-分钟">5.
+回滚步骤（AC2：每步有命令、角色、耗时，合计 14 分钟，硬上限 15
+分钟）</h2>
 <table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">步骤</th>
@@ -465,7 +497,7 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 <td style="text-align: left;">S3</td>
 <td style="text-align: left;">前端静态资源切回上一版本并刷新 CDN</td>
 <td style="text-align: left;">发布负责人（前端 Owner 协助）</td>
-<td style="text-align: right;">3 min</td>
+<td style="text-align: right;">2 min</td>
 </tr>
 <tr>
 <td style="text-align: left;">S4</td>
@@ -488,18 +520,25 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 </tr>
 <tr>
 <td style="text-align: left;"></td>
-<td style="text-align: left;"><strong>合计</strong></td>
+<td style="text-align: left;"><strong>计划合计</strong></td>
 <td style="text-align: left;"></td>
-<td style="text-align: right;"><strong>15 min</strong></td>
+<td style="text-align: right;"><strong>14 min（840 秒）</strong></td>
 </tr>
 </tbody>
 </table>
 <blockquote>
-<p>合计校验：2 + 5 + 3 + 1 + 3 + 1 = <strong>15
-分钟</strong>。<code>scripts/verify_all.sh</code> 会自动核对本表与
-<code>docs/计时记录表模板.csv</code> 的计划耗时合计是否等于 15。</p>
+<p>合计校验：2 + 5 + 2 + 1 + 3 + 1 = <strong>14 分钟（840
+秒）</strong>，距 15 分钟硬上限留 1 分钟缓冲——缓冲用于 S2
+滚动重启超时后的 <code>rollout undo</code>
+兜底。<code>scripts/verify_all.sh</code> 会读
+<code>docs/计时记录表模板.csv</code>，断言「6 步合计 = 840 秒且不超 900
+秒」。</p>
+<p>计时口径：本表为计划值，实际耗时按
+<code>docs/计时记录表模板.csv</code> 逐行回填；任一步超计划 60
+秒即由发布负责人决定压缩后续步骤（S3 与 S4 可并行）或升级为第 6
+节数据库分支。</p>
 </blockquote>
-<h3 id="s1--确认目标版本2-min">S1 · 确认目标版本（2 min）</h3>
+<h3 id="s1-确认目标版本2-min">S1 · 确认目标版本（2 min）</h3>
 <div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">KUBECONFIG</span><span class="op">=</span>/etc/k8s/rollback.kubeconfig</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 1) 当前线上实际运行版本</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get deploy ws-api ws-worker <span class="dt">\</span></span>
@@ -515,7 +554,7 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 改用保留列表中的次新稳定版本，并在值班群说明；仍无可用版本 →
 停止回滚，转故障处置并升级至技术负责人。</li>
 </ul>
-<h3 id="s2--切换镜像标签并滚动重启5-min">S2 · 切换镜像标签并滚动重启（5
+<h3 id="s2-切换镜像标签并滚动重启5-min">S2 · 切换镜像标签并滚动重启（5
 min）</h3>
 <div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">TARGET</span><span class="op">=</span>1.18.2</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-api    api=registry.internal/ws/api:<span class="va">${TARGET}</span></span>
@@ -535,7 +574,7 @@ min）</h3>
 ReplicaSet）并同步技术负责人；此时进入 15
 分钟余量消耗，剩余步骤压缩执行（S3 与 S4 并行）。</li>
 </ul>
-<h3 id="s3--前端静态资源切回上一版本3-min">S3 ·
+<h3 id="s3-前端静态资源切回上一版本3-min">S3 ·
 前端静态资源切回上一版本（3 min）</h3>
 <div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="va">BUCKET</span><span class="op">=</span>ws-web-prod</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 1) 查 index.html 的历史版本（取上一稳定版本对应的 versionId）</span></span>
@@ -557,7 +596,7 @@ ReplicaSet）并同步技术负责人；此时进入 15
 秒再刷新一次；对象存储版本不存在 → 用上一批次发布产物目录
 <code>frontend/1.18.2/</code> 全量覆盖上传。</li>
 </ul>
-<h3 id="s4--按前缀清理-redis-缓存1-min">S4 · 按前缀清理 Redis 缓存（1
+<h3 id="s4-按前缀清理-redis-缓存1-min">S4 · 按前缀清理 Redis 缓存（1
 min）</h3>
 <p>只清<strong>缓存类前缀白名单</strong>；<code>ws:lock:*</code>（分布式锁）与
 <code>ws:queue:*</code>（队列消息）<strong>禁止清理</strong>，否则会造成二次故障。</p>
@@ -575,7 +614,7 @@ min）</h3>
 连接失败 → 跳过本步并在复盘登记（缓存有 5 分钟 TTL
 兜底，不阻塞恢复）。</li>
 </ul>
-<h3 id="s5--冒烟测试3-min">S5 · 冒烟测试（3 min）</h3>
+<h3 id="s5-冒烟测试3-min">S5 · 冒烟测试（3 min）</h3>
 <div class="sourceCode" id="cb6"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/smoke_rollback.sh <span class="at">--base</span> https://ws.example.com <span class="at">--timeout</span> 120</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 退出码 0 = 3/3 通过；非 0 = 打印失败用例与响应体</span></span></code></pre></div>
 <p>覆盖三条核心链路：</p>
@@ -592,7 +631,7 @@ token；</li>
 <li><strong>失败处置</strong>：任一失败 → 保留响应体与 trace
 id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版本或转故障预案。</li>
 </ul>
-<h3 id="s6--发出恢复通知并记录时间线1-min">S6 ·
+<h3 id="s6-发出恢复通知并记录时间线1-min">S6 ·
 发出恢复通知并记录时间线（1 min）</h3>
 <div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 把本次时间线追加到发布记录（供复盘与计时表使用）</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">&#39;%s\t%s\n&#39;</span> <span class="st">&quot;</span><span class="va">$(</span><span class="fu">date</span> <span class="at">-Is</span><span class="va">)</span><span class="st">&quot;</span> <span class="st">&quot;RECOVERED target=</span><span class="va">${TARGET}</span><span class="st">&quot;</span> <span class="op">&gt;&gt;</span> artifacts/rollback-timeline.tsv</span></code></pre></div>
@@ -604,9 +643,9 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 改用电话通知客户项目负责人，事后补发群里。</li>
 </ul>
 <hr />
-<h2 id="6-数据库与-alembic-迁移ac4-的判定依据">6. 数据库与 Alembic
+<h2 id="数据库与-alembic-迁移ac4-的判定依据">6. 数据库与 Alembic
 迁移（AC4 的判定依据）</h2>
-<h3 id="61-判定顺序">6.1 判定顺序</h3>
+<h3 id="判定顺序">6.1 判定顺序</h3>
 <ol type="1">
 <li>看发布记录 <code>contains_irreversible_db_migration</code>。</li>
 <li>为 <code>false</code> → 无需数据库动作，直接 S1–S6。</li>
@@ -615,8 +654,7 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 <code>downgrade</code> 一步；存在不可逆变更则不得
 <code>downgrade</code>。</li>
 </ol>
-<h3 id="62-向后兼容-vs-不可逆判据表">6.2 向后兼容 vs
-不可逆（判据表）</h3>
+<h3 id="向后兼容-vs-不可逆判据表">6.2 向后兼容 vs 不可逆（判据表）</h3>
 <table>
 <thead>
 <tr>
@@ -670,7 +708,7 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 <div class="sourceCode" id="cb8"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod exec deploy/ws-api <span class="at">--</span> alembic current</span>
 <span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod exec deploy/ws-api <span class="at">--</span> alembic downgrade <span class="at">-1</span></span>
 <span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod exec deploy/ws-api <span class="at">--</span> alembic current   <span class="co"># 应与目标版本一致</span></span></code></pre></div>
-<h3 id="63-不可逆迁移转数据库回滚预案">6.3
+<h3 id="不可逆迁移转数据库回滚预案">6.3
 不可逆迁移：转数据库回滚预案</h3>
 <ul>
 <li><strong>不在 15 分钟窗口内处理</strong>。应用层仍按 S2
@@ -682,8 +720,13 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 <li>客户项目负责人同步：影响面、预计时长、是否需要只读降级服务。</li>
 </ul>
 <hr />
-<h2 id="7-回滚后动作">7. 回滚后动作</h2>
+<h2 id="回滚后动作">7. 回滚后动作</h2>
 <table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">动作</th>
@@ -730,10 +773,14 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 <span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 上传到只读归档桶，保留 7 天</span></span>
 <span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a><span class="ex">aws</span> <span class="at">--endpoint-url</span> https://oss.internal s3 cp artifacts/ s3://ws-rollback-archive/<span class="va">$SINCE</span>/ <span class="at">--recursive</span></span></code></pre></div>
 <hr />
-<h2 id="8-计时记录表">8. 计时记录表</h2>
+<h2 id="计时记录表">8. 计时记录表</h2>
 <p><code>docs/计时记录表模板.csv</code>
 逐步骤记录计划耗时、实际开始/结束时间与偏差，列定义：</p>
 <table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">列</th>
@@ -752,7 +799,8 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 </tr>
 <tr>
 <td style="text-align: left;"><code>planned_seconds</code></td>
-<td style="text-align: left;">计划耗时（合计必须 = 900 秒）</td>
+<td style="text-align: left;">计划耗时（6 步合计必须 = 840
+秒，任何情况下不得 &gt; 900 秒）</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>started_at</code> /
@@ -781,9 +829,14 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 天内参加一次；每次演练后把实际耗时回填本表并归档到
 <code>artifacts/drills/</code>。</p>
 <hr />
-<h2 id="9-附录">9. 附录</h2>
-<h3 id="附录-a--验收对照">附录 A · 验收对照</h3>
+<h2 id="附录">9. 附录</h2>
+<h3 id="附录-a-验收对照">附录 A · 验收对照</h3>
 <table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">AC</th>
@@ -803,8 +856,8 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 <td style="text-align: left;">AC2</td>
 <td style="text-align: left;">每步有命令、负责角色、预计耗时，合计 ≤ 15
 分钟</td>
-<td style="text-align: left;">第 5 节 S1–S6
-表（2+5+3+1+3+1=15）与逐步命令</td>
+<td style="text-align: left;">第 5 节 S1–S6 表（2+5+2+1+3+1=14 分钟＝840
+秒，留 60 秒缓冲）与逐步命令</td>
 </tr>
 <tr>
 <td style="text-align: left;">AC3</td>
@@ -820,8 +873,13 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 </tr>
 </tbody>
 </table>
-<h3 id="附录-b--待客户确认项">附录 B · 待客户确认项</h3>
+<h3 id="附录-b-待客户确认项">附录 B · 待客户确认项</h3>
 <table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
 <thead>
 <tr>
 <th style="text-align: left;">项</th>
@@ -857,7 +915,7 @@ id，判定为回滚未成功，升级技术负责人，考虑回滚到更早版
 </tr>
 </tbody>
 </table>
-<h3 id="附录-c--术语">附录 C · 术语</h3>
+<h3 id="附录-c-术语">附录 C · 术语</h3>
 <ul>
 <li><strong>稳定版本</strong>：连续 24 小时无 T1–T4
 触发、且通过一次完整冒烟的版本。</li>

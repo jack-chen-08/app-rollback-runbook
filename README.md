@@ -9,12 +9,13 @@
 | `docs/应用回滚预案.md` / `.pdf` | 主文档（10 页 PDF，与 Markdown 同源）：触发条件、决策与通知、前置要求、S1–S6 步骤、数据库分支、回滚后动作 |
 | `docs/回滚决策流程图.png` / `.drawio` / `.svg` | 决策流程图，含迁移 / 不含迁移双分支各自着色；drawio 可编辑 |
 | `docs/命令清单.md` | 纯命令版，可直接粘贴执行（每步含判据与失败处置） |
-| `docs/计时记录表模板.csv` | 逐步骤计时表，计划耗时合计 900 秒 |
+| `docs/计时记录表模板.csv` | 逐步骤计时表，6 步计划耗时合计 840 秒（14 分钟），距 15 分钟硬顶留 60 秒缓冲 |
 | `docs/发布记录模板.yaml` / `.md` | 发布记录模板：`rollback_target_version` 与 `contains_irreversible_db_migration` 两栏必填 |
 | `docs/复盘模板.md` | 2 个工作日内提交的复盘报告模板 |
 | `docs/验收对照表.md` | AC1–AC4 → 交付物 → 复跑命令 的对照 |
 | `scripts/pre_release_check.sh` / `.py` | CI 闸门：缺栏、类型错、`latest`、true 却无预案引用，均非 0 退出 |
 | `scripts/smoke_rollback.sh` | 冒烟：登录 / 工作台会员列表 / 小程序端会员查询，3 条 |
+| `scripts/rehearse.py` | 六步编排本地演练（stub 环境，不连真集群）：正常路径 + 注入失败路径，退出码 0 / 7 |
 | `scripts/gen_flowchart.py` | 流程图生成器（PIL 实测字宽自动换行 + 连线穿框几何自检） |
 | `scripts/verify_all.sh` | 一键自检全部可验证声明 |
 | `examples/` | 发布记录正例 1 份 + 反例 3 份 + 校验日志 |

@@ -25,7 +25,7 @@ for f in docs/应用回滚预案.md docs/应用回滚预案.pdf docs/回滚决�
   [ -s "$f" ] && ok "文件存在且非空: $f" || bad "缺失或空文件: $f"
 done
 
-# 2) 计时表计划耗时合计 = 900 秒（15 分钟），且步骤合计同为 900
+# 2) 计时表：6 步合计 = 840 秒（14 分钟），且不得超过 900 秒硬上限；TOTAL 行同值
 python3 - "$LOG" <<'PY' | tee -a "$LOG"
 import csv, sys
 rows = list(csv.DictReader(open("docs/计时记录表模板.csv", encoding="utf-8")))
@@ -34,9 +34,9 @@ total = [r for r in rows if r["step"] == "TOTAL"]
 s_sum = sum(int(r["planned_seconds"]) for r in steps)
 t_sum = sum(int(r["planned_seconds"]) for r in total)
 print(f"步骤数={len(steps)} 步骤合计={s_sum}s TOTAL行={t_sum}s")
-sys.exit(0 if (len(steps) == 6 and s_sum == 900 and t_sum == 900) else 1)
+sys.exit(0 if (len(steps) == 6 and s_sum == 840 and t_sum == 840 and s_sum <= 900) else 1)
 PY
-[ "${PIPESTATUS[0]}" = "0" ] && ok "计时合计 = 900 秒 / 15 分钟" || bad "计时合计不等于 900 秒"
+[ "${PIPESTATUS[0]}" = "0" ] && ok "计时合计 = 840 秒 / 14 分钟（硬上限 900 秒，缓冲 60 秒）" || bad "计时合计不等于 840 秒或不满足 ≤900 秒"
 
 # 3) 发布记录校验：正例通过，三条反例分别以 3/4/5 退出
 bash scripts/pre_release_check.sh --dry >>"$LOG" 2>&1 && ok "正例通过（exit 0）" || bad "正例未通过"
@@ -52,9 +52,14 @@ chk_bad examples/release-record.bad-true-no-plan.yaml "true 但缺数据库预�
 # 4) 冒烟脚本可执行（dry 模式不依赖真实环境）
 bash scripts/smoke_rollback.sh --dry >>"$LOG" 2>&1 && ok "冒烟脚本 dry-run 可执行" || bad "冒烟脚本 dry-run 失败"
 
+# 4b) 六步编排本地演练：正常路径 exit 0，注入冒烟失败 exit 7
+python3 scripts/rehearse.py >>"$LOG" 2>&1 && ok "六步演练通过（stub 环境，exit 0）" || bad "六步演练未通过"
+python3 scripts/rehearse.py --fault s5 >>"$LOG" 2>&1
+[ "$?" -eq 7 ] && ok "演练失败分支被正确拦截（exit 7）" || bad "演练失败分支未按预期中止"
+
 # 5) 主文档 AC 关键词
 grep -q "连续 \*\*5 分钟 > 5%\*\*" docs/应用回滚预案.md && ok "AC1 关键词：5 分钟 > 5%" || bad "AC1 关键词缺失"
-grep -q "合计" docs/应用回滚预案.md && grep -q "15 min" docs/应用回滚预案.md && ok "AC2 合计 15 分钟" || bad "AC2 合计缺失"
+grep -q "840 秒" docs/应用回滚预案.md && grep -q "14 分钟" docs/应用回滚预案.md && ok "AC2 合计 14 分钟 / 840 秒（≤900 秒）" || bad "AC2 合计缺失"
 grep -q "rollback_target_version" docs/应用回滚预案.md && grep -q "contains_irreversible_db_migration" docs/应用回滚预案.md && ok "AC3 两栏字段" || bad "AC3 字段缺失"
 grep -q "不可逆" docs/应用回滚预案.md && [ -s docs/回滚决策流程图.png ] && ok "AC4 双分支与流程图" || bad "AC4 缺失"
 

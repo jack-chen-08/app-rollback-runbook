@@ -224,7 +224,7 @@ def build_svg():
     # 图例
     lx, ly = 40, 1075
     p.append(f'<rect x="{lx}" y="{ly}" width="1160" height="86" rx="10" fill="#F8F9FA" stroke="#DEE2E6"/>')
-    items = [(C_MAIN, "主线（不含迁移 / 兼容迁移降级后）：S1–S6，2+5+3+1+3+1 = 15 分钟"),
+    items = [(C_MAIN, "主线（不含迁移 / 兼容迁移降级后）：S1–S6，2+5+2+1+3+1 = 14 分钟"),
              (C_MIG, "含 Alembic 迁移且向后兼容：先 downgrade -1（≤1 分钟），再回主线 S2"),
              (C_BAD, "含不可逆迁移：转《数据库回滚预案》，不占用 15 分钟窗口，需同步客户")]
     for i, (pal, txt) in enumerate(items):
