@@ -58,6 +58,16 @@ python3 scripts/rehearse.py >>"$LOG" 2>&1 && ok "六步演练通过（stub 环�
 python3 scripts/rehearse.py --fault s5 >>"$LOG" 2>&1
 [ "$?" -eq 7 ] && ok "演练失败分支被正确拦截（exit 7）" || bad "演练失败分支未按预期中止"
 
+# 4c) S2 排空硬闸：排空样本放行（exit 0），未排空样本拦下（exit 6）
+bash scripts/drain_gate.sh --stub examples/drain_samples.drained.txt --gap 0 >>"$LOG" 2>&1 \
+  && ok "排空闸放行：inflight/ready/retry 连续两次为 0（exit 0）" || bad "排空闸正例失败"
+bash scripts/drain_gate.sh --stub examples/drain_samples.busy.txt --gap 0 >>"$LOG" 2>&1
+[ "$?" -eq 6 ] && ok "排空闸拦截：仍有 inflight/retry 时禁止缩容（exit 6）" || bad "排空闸反例未拦下"
+
+# 4d) S3 前端回切口径：整包落地 + 单键原子指针（禁单对象 copy 造成新旧混版）
+grep -q 'current.json' docs/应用回滚预案.md && grep -qE 's3 sync|put-object' docs/应用回滚预案.md \
+  && ok "S3 回切为整包落地 + 单键原子指针" || bad "S3 回切判定缺失（应有 sync + current.json 指针）"
+
 # 5) 主文档 AC 关键词
 grep -q "连续 \*\*5 分钟 > 5%\*\*" docs/应用回滚预案.md && ok "AC1 关键词：5 分钟 > 5%" || bad "AC1 关键词缺失"
 grep -q "840 秒" docs/应用回滚预案.md && grep -q "14 分钟" docs/应用回滚预案.md && ok "AC2 合计 14 分钟 / 840 秒（≤900 秒）" || bad "AC2 合计缺失"

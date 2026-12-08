@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" lang xml:lang>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN" xml:lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="generator" content="pandoc" />
@@ -562,29 +562,44 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 <div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">TARGET</span><span class="op">=</span>1.18.2</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.1 停写：先关写入口（网关写路由 503 + Retry-After），队列不再进新任务</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set env deploy/ws-api WRITE_MODE=readonly</span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.2 等在途写与队列排空（≤60 秒），两项为 0 才许缩 worker</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_inflight_write_tx)&#39;</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_queue_ready_jobs)&#39;</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.3 缩消费端（此时队列已空，缩容不丢任务）</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.2 硬闸：在途写、队列 ready、队列 retry 三项必须&quot;连续两次采样都为 0&quot;，否则禁止缩容</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co">#     脚本内置这条判定：0=可缩容 / 6=未排空（禁止缩容）/ 5=指标查询失败（一律不放行）</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> scripts/drain_gate.sh          <span class="co"># 真实环境读 Prometheus</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.3 缩消费端（仅当上一步打印 DRAIN-OK 时执行；此时队列已空，缩容不丢任务）</span></span>
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>0</span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>60s</span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.4 切镜像与滚动</span></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-api    api=registry.internal/ws/api:<span class="va">${TARGET}</span></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-worker worker=registry.internal/ws/worker:<span class="va">${TARGET}</span></span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-api    <span class="at">--timeout</span><span class="op">=</span>240s</span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>2</span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>240s</span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="at">-o</span> wide</span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="co"># 确认无 CrashLoopBackOff / ImagePullBackOff</span></span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="dt">\</span></span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> jsonpath=<span class="st">&#39;{range .items[*]}{.metadata.name}{&quot;\t&quot;}{.status.phase}{&quot;\t&quot;}{.status.containerStatuses[0].restartCount}{&quot;\n&quot;}{end}&#39;</span></span></code></pre></div>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.3-fallback（2.2 打印 DRAIN-INCOMPLETE 时走这条，绝不缩容）：</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="co">#   不缩 worker、不改镜像，改为 worker 滚动回退，由旧代码继续消费队列，作业一条不丢</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="co">#   kubectl -n ws-prod rollout undo deploy/ws-worker &amp;&amp; kubectl -n ws-prod rollout status deploy/ws-worker --timeout=240s</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>60s</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.4 切镜像与滚动</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-api    api=registry.internal/ws/api:<span class="va">${TARGET}</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-worker worker=registry.internal/ws/worker:<span class="va">${TARGET}</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-api    <span class="at">--timeout</span><span class="op">=</span>240s</span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>2</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>240s</span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="at">-o</span> wide</span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a><span class="co"># 确认无 CrashLoopBackOff / ImagePullBackOff</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="dt">\</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> jsonpath=<span class="st">&#39;{range .items[*]}{.metadata.name}{&quot;\t&quot;}{.status.phase}{&quot;\t&quot;}{.status.containerStatuses[0].restartCount}{&quot;\n&quot;}{end}&#39;</span></span></code></pre></div>
 <p><strong>队列与在途任务怎么处理（停写口径）</strong></p>
 <ol type="1">
 <li><strong>先关写入口，再排空，再缩容</strong>。顺序是固定的：网关把写路由切
 503（带 <code>Retry-After: 120</code>）→ 应用置
-<code>WRITE_MODE=readonly</code> → 等在途写事务与队列就绪任务都归零 →
-才把 worker 缩到
-0。因为写入口已关，停写期间不会有新任务进队，「缩容时队列里还有活」这种情况被顺序本身排除。</li>
+<code>WRITE_MODE=readonly</code> → <code>scripts/drain_gate.sh</code>
+判定在途写事务、队列 <code>ready</code>、队列 <code>retry</code>
+三项<strong>连续两次采样都为 0</strong> → 才把 worker 缩到
+0。因为写入口已关，停写期间不会有新任务进队，「缩容时队列里还有活」这种情况被顺序本身排除。
+<ul>
+<li><strong>缩容是硬门禁动作，不是习惯动作</strong>：<code>drain_gate.sh</code>
+退出码 0 才允许执行 <code>scale --replicas=0</code>；退出码
+6（未排空）或 5（指标查不到）一律<strong>不放行</strong>，改为
+2.3-fallback 的 worker
+滚动回退——不缩容、不改镜像，旧代码继续消费，作业一条不丢。</li>
+<li><code>ready</code> 与 <code>retry</code>
+分开统计：<code>retry</code> 非 0
+说明有任务在退避重试，同样算未排空；<code>ready</code> 为 0 但
+<code>retry</code> 不为 0 时缩容，等于把重试中的任务悬空。</li>
+</ul></li>
 <li><strong>队列不排空就不缩容，也不许丢弃</strong>。若 60 秒内
 <code>ws_queue_ready_jobs</code> 未归零，说明有长任务在跑：保持 worker
 运行、以旧镜像继续消费直到归零（最多再等 120 秒），期间只做 S1 与 S3
@@ -616,36 +631,51 @@ ReplicaSet）并同步技术负责人；此时进入 15
 </ul>
 <h3 id="s3-前端静态资源切回上一版本2-min">S3 ·
 前端静态资源切回上一版本（2 min）</h3>
+<p><strong>为什么不是「把 index.html
+拷回旧版本」</strong>：<code>s3api copy-object</code>
+是单对象操作，与整包不是同一事务。若拷到一半失败、或 CDN 已缓存新
+<code>index.html</code> 而静态资源仍是另一版，就会出现「新 HTML 引旧
+JS」或「旧 HTML 引不存在的
+hash」的混合态——表现为白屏、<code>ChunkLoadError</code>，甚至加载到不匹配的旧
+bundle
+而绕过新加的安全修复。所以改为<strong>整包先落地、单键切指针</strong>：指针键的切换本身是一次原子
+<code>PUT</code>，回退只是把指针指回上一前缀。</p>
 <div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="va">BUCKET</span><span class="op">=</span>ws-web-prod</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 1) 查 index.html 的历史版本（取上一稳定版本对应的 versionId）</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">aws</span> <span class="at">--endpoint-url</span> https://oss.internal s3api list-object-versions <span class="dt">\</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--bucket</span> <span class="va">${BUCKET}</span> <span class="at">--prefix</span> index.html <span class="at">--max-items</span> 5 <span class="dt">\</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--query</span> <span class="st">&#39;Versions[].[VersionId,LastModified]&#39;</span> <span class="at">--output</span> table</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="co"># 2) 把 index.html 指回旧版本（其余带 hash 的静态资源无需回切）</span></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="ex">aws</span> <span class="at">--endpoint-url</span> https://oss.internal s3api copy-object <span class="dt">\</span></span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">--bucket</span> <span class="va">${BUCKET}</span> <span class="at">--key</span> index.html <span class="at">--copy-source</span> <span class="st">&quot;</span><span class="va">${BUCKET}</span><span class="st">/index.html?versionId=&lt;OLD_VERSION_ID&gt;&quot;</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 3) 刷新 CDN 首页与 manifest</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST https://cdn.internal/purge <span class="at">-H</span> <span class="st">&#39;Content-Type: application/json&#39;</span> <span class="dt">\</span></span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;paths&quot;:[&quot;/&quot;,&quot;/index.html&quot;,&quot;/asset-manifest.json&quot;]}&#39;</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="co"># 4) 确认线上版本号</span></span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> https://ws.example.com/version.json <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-E</span> <span class="st">&#39;&quot;(version|build)&quot;&#39;</span></span></code></pre></div>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 1) 整包先落地到版本前缀（幂等，可重复执行；失败就重跑，不影响线上）</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">aws</span> <span class="at">--endpoint-url</span> https://oss.internal s3 sync ./dist/front-1.18.2/ <span class="st">&quot;s3://</span><span class="va">${BUCKET}</span><span class="st">/frontend/1.18.2/&quot;</span> <span class="at">--delete</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 2) 单键原子切换指针：切完这一刻起，线上整体就是 1.18.2</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="ex">aws</span> <span class="at">--endpoint-url</span> https://oss.internal s3api put-object <span class="dt">\</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--bucket</span> <span class="va">${BUCKET}</span> <span class="at">--key</span> current.json <span class="at">--body</span> ./dist/current-1.18.2.json <span class="dt">\</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--content-type</span> application/json <span class="at">--cache-control</span> <span class="st">&#39;no-cache, max-age=0&#39;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="co"># 3) 刷 CDN：只刷指针与首页，静态资源按版本前缀天然分目录，不会串</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> <span class="at">-X</span> POST https://cdn.internal/purge <span class="at">-H</span> <span class="st">&#39;Content-Type: application/json&#39;</span> <span class="dt">\</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">-d</span> <span class="st">&#39;{&quot;paths&quot;:[&quot;/current.json&quot;,&quot;/&quot;]}&#39;</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="co"># 4) 确认线上指针</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> https://ws.example.com/current.json</span></code></pre></div>
 <ul>
-<li><strong>成功判据</strong>：<code>version.json</code> 返回的版本 =
-目标版本；首页 HTML 引用的 JS/CSS hash 与目标版本一致。</li>
-<li><strong>失败处置</strong>：CDN 未生效 → 缩短 TTL 至 60
-秒再刷新一次；对象存储版本不存在 → 用上一批次发布产物目录
-<code>frontend/1.18.2/</code> 全量覆盖上传。</li>
+<li><strong>成功判据</strong>：<code>current.json</code> 返回
+<code>prefix=frontend/1.18.2/</code>、<code>bundle=front-1.18.2</code>；包内
+<code>index.html</code> 引用的每个 JS/CSS hash 在
+<code>frontend/1.18.2/</code> 下<strong>全部存在</strong>（不混版）；CDN
+回源命中新前缀。</li>
+<li><strong>失败处置</strong>：<code>sync</code> 失败 →
+线上未变，重跑即可，不进回滚窗口；<code>put-object</code> 失败 →
+指针仍指旧版，重试一次，仍失败则手改指针键；CDN 未生效 → TTL 降到 60
+秒再刷 <code>/</code> 与 <code>/current.json</code>。</li>
 </ul>
 <h3 id="s4-按前缀清理-redis-缓存1-min">S4 · 按前缀清理 Redis 缓存（1
 min）</h3>
 <p>只清<strong>只读缓存前缀白名单</strong>。<code>ws:sess:*</code>（登录会话）<strong>不清</strong>——清了会把全部在线用户踢下线，在恢复窗口内制造二次故障；<code>ws:lock:*</code>（分布式锁）与
 <code>ws:queue:*</code>（队列消息）<strong>不清</strong>。</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="va">R</span><span class="op">=</span><span class="st">&quot;redis-cli -h redis-ws.internal -p 6379&quot;</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> P <span class="kw">in</span> <span class="st">&#39;ws:cache:*&#39;</span> <span class="st">&#39;ws:cfg:*&#39;</span> <span class="st">&#39;ws:perm:*&#39;</span><span class="kw">;</span> <span class="cf">do</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="va">$R</span> <span class="at">--scan</span> <span class="at">--pattern</span> <span class="st">&quot;</span><span class="va">$P</span><span class="st">&quot;</span> <span class="kw">|</span> <span class="fu">head</span> <span class="at">-n</span> 50000 <span class="kw">|</span> <span class="fu">xargs</span> <span class="at">-r</span> <span class="at">-n</span> 200 <span class="va">$R</span> unlink</span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="cf">done</span></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="va">$R</span> dbsize</span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="va">$R</span> <span class="at">--scan</span> <span class="at">--pattern</span> <span class="st">&#39;ws:version:*&#39;</span> <span class="kw">|</span> <span class="fu">head</span> <span class="at">-5</span>   <span class="co"># 确认版本缓存已重建</span></span></code></pre></div>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 全程在 Redis 服务端 Lua 里完成 SCAN + UNLINK：键名不经过 shell，</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co"># 含空格、换行、通配符的键也不会被误解析或拼错命令，因而不会误删白名单外的键。</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 禁用 FLUSHDB / FLUSHALL（会连会话一起清）与 KEYS（阻塞主线程）。</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> P <span class="kw">in</span> <span class="st">&quot;ws:cache:*&quot;</span> <span class="st">&quot;ws:cfg:*&quot;</span> <span class="st">&quot;ws:perm:*&quot;</span><span class="kw">;</span> <span class="cf">do</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="va">$R</span> EVAL <span class="st">&#39;local p=ARGV[1] local i=&quot;0&quot; local n=0 repeat local r=redis.call(&quot;SCAN&quot;,i,&quot;MATCH&quot;,p,&quot;COUNT&quot;,1000) i=r[1] for _,k in ipairs(r[2]) do redis.call(&quot;UNLINK&quot;,k) n=n+1 end until i==&quot;0&quot; return n&#39;</span> 0 <span class="st">&quot;</span><span class="va">$P</span><span class="st">&quot;</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="cf">done</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="va">$R</span> dbsize</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="va">$R</span> <span class="at">--scan</span> <span class="at">--pattern</span> <span class="st">&#39;ws:version:*&#39;</span> <span class="kw">|</span> <span class="fu">head</span> <span class="at">-5</span>   <span class="co"># 确认版本缓存已重建</span></span></code></pre></div>
 <ul>
 <li><strong>成功判据</strong>：白名单前缀键数量归零或显著下降；<code>ws:sess:*</code>（会话）、<code>ws:lock:*</code>、<code>ws:queue:*</code>
 键数量与清理前完全一致（前后各记一次并写入计时表备注），<strong>在线用户不掉线</strong>。</li>
