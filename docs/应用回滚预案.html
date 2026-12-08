@@ -560,28 +560,52 @@ S1–S3（镜像与静态资源已切回 1.18.2），正在清缓存与冒烟，
 <p>前置硬闸：<strong>先让写入静默，再切镜像</strong>。旧版本「能容忍新结构」不等于「允许在写入并发中途降级」——降级瞬间若仍有在途写事务，会出现半写入与状态不一致。因此本步第一个动作是停写并确认在途为零（60
 秒额度），剩余 4 分钟用于切镜像与滚动。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">TARGET</span><span class="op">=</span>1.18.2</span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.1 停写：消费端缩到 0，拒新写、保留读</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>0</span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>60s</span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 在途写归零才放行，三项均为 0</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_inflight_write_tx)&#39;</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_queue_ready_jobs)&#39;</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(rate(ws_write_requests_total[1m]))&#39;</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.2 切镜像与滚动</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-api    api=registry.internal/ws/api:<span class="va">${TARGET}</span></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-worker worker=registry.internal/ws/worker:<span class="va">${TARGET}</span></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-api    <span class="at">--timeout</span><span class="op">=</span>240s</span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>2</span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>240s</span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="at">-o</span> wide</span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="co"># 确认无 CrashLoopBackOff / ImagePullBackOff</span></span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="dt">\</span></span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> jsonpath=<span class="st">&#39;{range .items[*]}{.metadata.name}{&quot;\t&quot;}{.status.phase}{&quot;\t&quot;}{.status.containerStatuses[0].restartCount}{&quot;\n&quot;}{end}&#39;</span></span></code></pre></div>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.1 停写：先关写入口（网关写路由 503 + Retry-After），队列不再进新任务</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set env deploy/ws-api WRITE_MODE=readonly</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.2 等在途写与队列排空（≤60 秒），两项为 0 才许缩 worker</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_inflight_write_tx)&#39;</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">curl</span> <span class="at">-s</span> http://prom.internal/api/v1/query <span class="at">--data-urlencode</span> <span class="st">&#39;query=sum(ws_queue_ready_jobs)&#39;</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.3 缩消费端（此时队列已空，缩容不丢任务）</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>0</span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>60s</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="co"># 2.4 切镜像与滚动</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-api    api=registry.internal/ws/api:<span class="va">${TARGET}</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod set image deploy/ws-worker worker=registry.internal/ws/worker:<span class="va">${TARGET}</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-api    <span class="at">--timeout</span><span class="op">=</span>240s</span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod scale deploy/ws-worker <span class="at">--replicas</span><span class="op">=</span>2</span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod rollout status deploy/ws-worker <span class="at">--timeout</span><span class="op">=</span>240s</span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="at">-o</span> wide</span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="co"># 确认无 CrashLoopBackOff / ImagePullBackOff</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a><span class="ex">kubectl</span> <span class="at">-n</span> ws-prod get pods <span class="at">-l</span> <span class="st">&#39;app in (ws-api,ws-worker)&#39;</span> <span class="dt">\</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>  <span class="at">-o</span> jsonpath=<span class="st">&#39;{range .items[*]}{.metadata.name}{&quot;\t&quot;}{.status.phase}{&quot;\t&quot;}{.status.containerStatuses[0].restartCount}{&quot;\n&quot;}{end}&#39;</span></span></code></pre></div>
+<p><strong>队列与在途任务怎么处理（停写口径）</strong></p>
+<ol type="1">
+<li><strong>先关写入口，再排空，再缩容</strong>。顺序是固定的：网关把写路由切
+503（带 <code>Retry-After: 120</code>）→ 应用置
+<code>WRITE_MODE=readonly</code> → 等在途写事务与队列就绪任务都归零 →
+才把 worker 缩到
+0。因为写入口已关，停写期间不会有新任务进队，「缩容时队列里还有活」这种情况被顺序本身排除。</li>
+<li><strong>队列不排空就不缩容，也不许丢弃</strong>。若 60 秒内
+<code>ws_queue_ready_jobs</code> 未归零，说明有长任务在跑：保持 worker
+运行、以旧镜像继续消费直到归零（最多再等 120 秒），期间只做 S1 与 S3
+的准备工作；仍不为零则记录积压条数、放弃本次「立即回滚」改走第 6
+节升级处置。任何情况下<strong>不清 <code>ws:queue:*</code>、不把任务推
+DLQ 丢弃</strong>。</li>
+<li><strong>恢复顺序与积压核验</strong>。起 worker（新的旧镜像）→ 确认
+<code>ws_queue_ready_jobs</code> 仍为 0 且无重试堆积 → 才
+<code>WRITE_MODE=writable</code> 并恢复网关写路由。恢复后 5
+分钟内盯三个数：队列就绪任务数、重试次数、DLQ 长度；任一非零即回到 S1
+重新评估。</li>
+<li><strong>停写窗口内被拒的写请求怎么补</strong>。写请求在网关被 503
+拒绝、未进入队列，因此没有「半条任务」。网关按 <code>Retry-After</code>
+让客户端重试；带幂等键（<code>Idempotency-Key</code>）的请求重放不会重复落库；无幂等键的业务（如线下报名登记）由客服按网关
+503 日志清单在恢复后 30 分钟内补录，清单条数写进复盘。</li>
+</ol>
 <ul>
-<li><strong>成功判据</strong>：切镜像前三项指标（在途写事务、队列就绪任务、写入
-QPS）均为 0；切完后两个 Deployment 均
+<li><strong>成功判据</strong>：切镜像前在途写事务与队列就绪任务均为
+0；切完后两个 Deployment 均
 <code>successfully rolled out</code>，就绪副本数 =
-期望副本数，重启计数不再增长。</li>
+期望副本数，重启计数不再增长；恢复写之前队列仍为 0。</li>
 <li><strong>停写期间的对外表现</strong>：读接口正常，写接口返回
 503「系统维护中」；恢复顺序固定为「先起 worker
 再放开写入」，避免消息积压与旧代码不兼容。</li>

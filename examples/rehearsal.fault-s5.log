@@ -1,5 +1,5 @@
 [S1] PASS  (0 ms, 计划 120s)  目标镜像 1.18.2 / 静态包 front-1.18.2 / 不可逆迁移=False
-[S2] PASS  (0 ms, 计划 300s)  deployments={'ws-api': '1.18.2', 'ws-worker': '1.18.2'}
+[S2] PASS  (0 ms, 计划 300s)  deployments={'ws-api': '1.18.2', 'ws-worker': '1.18.2'} 队列=0 丢弃任务=0 write=writable
 [S3] PASS  (0 ms, 计划 120s)  active_bundle=front-1.18.2
 [S4] PASS  (0 ms, 计划 60s)  清除 1 键，保留 ['billing:lock:9001', 'ws:queue:jobs', 'ws:sess:1001', 'ws:sess:1002']（会话 2 个在线）
 [S5] FAIL  (0 ms, 计划 180s)  3 条用例，失败=['miniprogram_member_query']
@@ -7,7 +7,7 @@ ABORT: S5 未满足判据，按第 6 节进入升级处置（不继续后续步�
 计划合计: 780s / 硬上限 900s -> OK
 桩件实际墙钟: 0 ms （stub 无真实等待，不代表线上耗时）
 {
-  "started_at": "2026-12-08T14:43:05.261554+08:00",
+  "started_at": "2026-12-08T14:44:13.767834+08:00",
   "aborted": true,
   "planned_sum_seconds": 780,
   "steps": [
@@ -21,7 +21,7 @@ ABORT: S5 未满足判据，按第 6 节进入升级处置（不继续后续步�
     {
       "step": "S2",
       "ok": true,
-      "detail": "deployments={'ws-api': '1.18.2', 'ws-worker': '1.18.2'}",
+      "detail": "deployments={'ws-api': '1.18.2', 'ws-worker': '1.18.2'} 队列=0 丢弃任务=0 write=writable",
       "planned_seconds": 300,
       "stub_wall_ms": 0
     },

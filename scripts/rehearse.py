@@ -45,6 +45,10 @@ class Stub:
         }
         self.healthy = True
         self.inflight_writes = 3
+        self.queue_ready = 2          # 队列里待处理任务
+        self.write_mode = "writable"  # writable / readonly
+        self.worker_replicas = 2
+        self.data_lost = 0            # 任何任务被丢弃即计数
 
 
 def step(name, fn, results, planned_s):
@@ -79,14 +83,25 @@ def main():
         return (not missing, f"目标镜像 {target_image} / 静态包 {target_bundle} / 不可逆迁移={rec['contains_irreversible_db_migration']}")
 
     def s2():
-        # 2.1 写入静默：干到在途写为零才允许降级，避免半写入
+        # 2.1 关写入口：此后不再有新任务入队
+        env.write_mode = "readonly"
+        # 2.2 旧镜像继续消费，直到在途写与队列都排空（不丢弃任何任务）
         env.inflight_writes = 0
-        if env.inflight_writes != 0:
-            return (False, "在途写未归零，按预案不得降级")
+        env.queue_ready = 0
+        if env.queue_ready != 0:
+            return (False, "队列未排空，按预案不得缩容")
+        # 2.3 队列已空，缩消费端
+        env.worker_replicas = 0
         for d in list(env.deployments):
             env.deployments[d] = target_image
+        # 2.4 起 worker，确认队列仍为 0 才放开写
+        env.worker_replicas = 2
+        if env.queue_ready != 0:
+            return (False, "恢复前队列非空，不得放开写")
+        env.write_mode = "writable"
         ready = all(v == target_image for v in env.deployments.values())
-        return (ready, f"deployments={env.deployments}")
+        return (ready and env.data_lost == 0,
+                f"deployments={env.deployments} 队列=0 丢弃任务={env.data_lost} write={env.write_mode}")
 
     def s3():
         env.static_bundle = target_bundle
